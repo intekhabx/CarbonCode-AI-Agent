@@ -6,6 +6,7 @@ import { webSearchTool } from "../tools/websearch.tool.js";
 import type { Message } from "@repo/types/chat-types.js";
 import { getCurrentDateAndTimeTool } from "../tools/current-datetime.tool.js";
 import { CHAT_SYSTEM_PROMPT } from "./prompt.js";
+import publishChatEvent from "../../lib/publish-chat-event.js";
 
 
 
@@ -14,7 +15,7 @@ const openai = new OpenAI({
   baseURL: env.GEMINI_BASE_URL,
 });
 
-export async function callChatAgentLLM(userPrompt: string, history: Message[]) {
+export async function callChatAgentLLM(userPrompt: string, history: Message[], chatId: string) {
   const messages: ChatCompletionMessageParam[] = [
     {
       role: "system",
@@ -28,6 +29,10 @@ export async function callChatAgentLLM(userPrompt: string, history: Message[]) {
   ];
 
   const tools = [webSearchTool, getCurrentDateAndTimeTool];
+
+
+  // publishing the event to send event on the client side
+  await publishChatEvent(chatId , {event: "Thinking...", done: false, result: null});
 
   const MAX_ITERATION = 5;
 
@@ -49,6 +54,9 @@ export async function callChatAgentLLM(userPrompt: string, history: Message[]) {
 
     const toolCalls = assistantResponse.tool_calls ?? [];
     if (toolCalls.length === 0) {
+      // publishing the event to show on client side
+      await publishChatEvent(chatId , {event: "Generating Response...", done: false, result: null});
+
       console.log("Final Response:", assistantResponse.content);
       return assistantResponse.content;
     }
@@ -59,6 +67,8 @@ export async function callChatAgentLLM(userPrompt: string, history: Message[]) {
       const name = toolCall.function.name;
       const toolFunction = executeTool[name as keyof typeof executeTool];
 
+      await publishChatEvent(chatId, { event: `Calling ${name} tool...`, done: false, result: null });
+
       let result: unknown;
 
       try {
@@ -67,11 +77,14 @@ export async function callChatAgentLLM(userPrompt: string, history: Message[]) {
         }
 
         result = await toolFunction(JSON.parse(toolCall.function.arguments));
-      } catch (error) {
+      } 
+      catch (error) {
         result = {
           success: false,
           error: error instanceof Error ? error.message : String(error),
         };
+
+        await publishChatEvent(chatId, { event: `${name} failed`, done: false, result: null });
       }
 
       // resend tool result in the message

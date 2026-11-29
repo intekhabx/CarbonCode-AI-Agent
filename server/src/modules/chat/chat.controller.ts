@@ -8,6 +8,8 @@ import { chatsTable, messagesTable } from "./chat.schema.js";
 import { and, desc, eq, sql } from "drizzle-orm";
 import ApiError from "../../lib/api-error.js";
 import { analyzeUserMemoryWithLLM, createOrUpdateMemoriesInDB, generateVectorEmbeddings, searchUserMemories } from "../../agent/memory/memory.js";
+import inngest from "../../inngest/client.js";
+import { redis, subscriber } from "../../config/redis.js";
 
 
 export const findOrCreateNewChat = async ({userId, chatId, title}: {userId: string, chatId: string, title: string}) => {
@@ -74,54 +76,109 @@ export const callChatAgent = asyncHandler(
 
     // step:2 find the existing chat if exists,  otherwise create new one
     const title = prompt.length > 30 ? prompt.slice(0, 30) : prompt;
-    const chat = await findOrCreateNewChat({userId, chatId, title});
 
-    // step:3 get previous 20 messages chat history to add in the history context
-    const history = await getUserShortTermChatContext(chat.id);
+    // step:3 call the inngest function
+    // it call then inngest function doesn't wait for result
+    const {ids} = await inngest.send({
+      name: "call.chat.agent",
+      data: {
+        userId,
+        chatId,
+        title,
+        prompt,
+      }
+    })
+    // console.log(ids); // [ '01M8F59NGZYWCPVYFW0C4EBYW8' ],
+    // id se event ka pta chlta h ki konsa event trigger hua h, aur koi kaam nhi h
 
-    // step:4 create new message (add message in the chat)
-    const message = await addUserOrAgentMessageInChat({chatId: chat.id, content: prompt, role: "user"});
+    // step:4 create a random string and store in the redis for 5 min
+    const streamToken = crypto.randomUUID();
+    await redis.set(`stream-token:${streamToken}`, JSON.stringify({userId, chatId}), "EX", 600); //10min
 
-    // LONGTERM MEMORY WORKER1 STARTS
-    // step:5 generate embeddings of the user prompt
-    const embeddings = await generateVectorEmbeddings(prompt);
-    console.log("Embedding: ", embeddings);
-
-    // step:6 use embeddings to get the similar or related memories from DB
-    const memories = await searchUserMemories(embeddings!, userId);
-
-    // step:7 send both prompt and memories as userPrompt
-    const userPrompt = JSON.stringify({
-      currentUserPrompt: prompt,
-      existingMemories: memories,
-    });
-
-    // stpe:8 call the LLM with userPrompt to check that current user prompt has any longterm data to add or update in memories
-    const analysisResult = await analyzeUserMemoryWithLLM(userPrompt, history);
-    
-    // step:9 if analysisResult.shouldStore is true then store or update the memories in DB
-    await createOrUpdateMemoriesInDB(analysisResult, userId, message.id);
-    // LONGTERM MEMEORY WORKER1 ENDS
-
-    // LONGTERM MEMORY WORKER2 STARTS
-    // step:10 generate userPrompt embedding and search similar or related memories
-    const updatedUserPrompt = JSON.stringify({ // here we don't redo because we have already on above 👆
-      currentUserPrompt: prompt,
-      existingMemories: memories
-    });
-
-    // step:11 call the chat agent with user prompt and chatHistory to get the response 
-    const result = await callChatAgentLLM(updatedUserPrompt, history);
-    if(!result){
-      throw ApiError.badRequest("Agent is getting high traffic");
-    }
-
-    // step:12 insert the agent response in the db for chat history 
-    await addUserOrAgentMessageInChat({chatId: chat.id, content: result, role: "assistant"});
-
-    ApiResponse.ok(res, "Agent res generated", { result });
+    // step:5 send randomToken  to frontend and frontend gets another call with the random token
+    ApiResponse.accepted(res, "User request has accepeted", { streamToken });
   },
 );
+
+
+
+export const getUserChatEvent = asyncHandler(async (req: AuthRequest, res: Response) => {
+  // step:1 extract the temp streamToken 
+  const streamToken = req.params.streamToken?.toString();
+  if(!streamToken){
+    throw ApiError.badRequest("Missing streamToken");
+  }
+
+  // step:2 extract the data from redis DB using streamToken
+  const rawData = await redis.get(`stream-token:${streamToken}`);
+  if(!rawData){
+    throw ApiError.badRequest("Invalid or expired streamToken");
+  }
+
+  const {chatId, userId} = JSON.parse(rawData);
+
+  if(!chatId || !userId || userId !== req.user?.sub.toString()!){
+    throw ApiError.forbidden("Invalid chatId or Unauthorized userId");
+  }
+
+  // step:3 now the user is right then we establish a SSE connection (setting the SSE header)
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache"); //to stop the cache connection
+  res.setHeader("Connection", "keep-alive"); //browser keep connection alive
+
+  res.flushHeaders(); // to send these header to client immediatley
+
+  const channelName = `chat-agent-event:${chatId}`;
+
+  // step:4 cleanup function to remove listener and unsubscribe channel
+  let cleaned = false;
+  const cleanup = async () => {
+    if(cleaned) return;
+
+    cleaned = true;
+    subscriber.removeListener("message", messageHandler);
+
+    try {
+      await subscriber.unsubscribe(channelName);
+    } 
+    catch(error) {
+      console.error("Redis unsubscribe error:", error);
+    }
+  }
+
+  // step:5 messageHanlder callback function used in the subscriber.subscribe
+  const messageHandler = (channel: string, message: string) => {
+    // check the chaneel is same or not where response is published
+    if(channel !== channelName){
+      throw ApiError.conflict("chatId doesn't match");
+    }
+
+    // extract the data that is comming from publisher channel
+    const {event, done, result} = JSON.parse(message);
+    console.log("Event Response: ",{event, done, result});
+
+    // send the data to client comming from publisher channel
+    res.write(`data: ${JSON.stringify({event, done, result})}\n\n`);
+
+    // if done is true means this was the final response so close the connection
+    if(done){
+      void cleanup();
+      res.end(); //close the connection from server
+    }
+  }
+
+  // step:6 cleanup when client disconnects
+  req.on("close", () => {
+    console.log("Client disconnected, Connection is closed");
+    void cleanup();
+  })
+
+  // First: register message listener
+  subscriber.on("message", messageHandler);
+
+  // Second: subscribe to Redis channel
+  await subscriber.subscribe(channelName);
+})
 
 
 

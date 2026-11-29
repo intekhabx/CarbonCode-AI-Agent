@@ -1,4 +1,7 @@
 import { callChatAgentLLM } from "../../agent/chat-agent/agent.js";
+import { publisher } from "../../config/redis.js";
+import ApiError from "../../lib/api-error.js";
+import publishChatEvent from "../../lib/publish-chat-event.js";
 import { addUserOrAgentMessageInChat, findOrCreateNewChat, getUserShortTermChatContext } from "../../modules/chat/chat.controller.js";
 import inngest from "../client.js";
 
@@ -37,16 +40,21 @@ export const chatAgentFunction = inngest.createFunction(
 
     // step4
     const result = await step.run("call-chat-agent-llm", async () => {
-      return await callChatAgentLLM(prompt, formattedHistory);
+      return await callChatAgentLLM(prompt, formattedHistory, chat.id);
     })
 
     if(!result){
-      throw new Error("Hllo Err")
+      throw ApiError.badRequest("Agent is getting high traffic");
     }
 
     // step5
     await step.run("add-agent-response-in-chat", async () => {
       await addUserOrAgentMessageInChat({chatId: chat.id, content: result, role: "assistant"});
+    })
+
+    // step:6 - add another step to publish the result 
+    return await step.run("publish-final-event-with-result", async () => {
+      return await publishChatEvent(chatId, {event: "completed", done: true, result: result});
     })
 
     return { result }

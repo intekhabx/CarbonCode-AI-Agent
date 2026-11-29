@@ -6,7 +6,7 @@ const chatService = {
   callChatAgent: async({prompt, chatId}: {prompt: string, chatId: string}) => {
     const {data} = await api.post("/api/agent/chat", {prompt, chatId});
     // console.log(data);
-    return data.data.result;
+    return data.data.streamToken;
   },
 
   getAllUserChats: async () => {
