@@ -31,3 +31,8 @@ export type ChatWithMessages = {
 };
 
 
+export type ChatAgentEventData = {
+  event: string,
+  done: boolean,
+  result: string | null,
+}

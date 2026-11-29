@@ -22,6 +22,7 @@ export default function ChatPage() {
 
   const prompt = useAppStore((state) => state.prompt);
   const setPrompt = useAppStore((state) => state.setPrompt);
+  const currentChatEvent = useAppStore((state)=> state.currentChatEvent);
 
   const mutation = useChatAgent();
 
@@ -65,14 +66,17 @@ export default function ChatPage() {
                   {/* <p>{message.content}</p> */}
                   <AIMessageFormat content={message.content} />
                 </div>
-                {/* {message.code && (
-                  <pre className="scrollbar-theme w-full overflow-x-auto rounded-2xl border border-line bg-surface p-4 font-mono text-xs leading-6 text-peach">{message.code}</pre>
-                )} */}
                 <button type="button" onClick={() => handleCopy(message.content)} className="mt-2 flex cursor-pointer items-center gap-2 rounded-xl hover:bg-muted/10 px-2 py-1.5 text-xs text-muted hover:text-white">
                   <Copy size={16} />
                 </button>
               </div>
             )
+          )}
+
+          {mutation.isPending && currentChatEvent && (
+            <div className="text-gray-400">
+              {currentChatEvent}
+            </div>
           )}
 
           {/* Hand-off to the builder */}

@@ -14,6 +14,9 @@ type AppStoreType = {
 
   prompt: string;
   setPrompt: (value: string) => void;
+
+  currentChatEvent: string;
+  setCurrentChatEvent: (value: string) => void;
 }
 
 
@@ -33,6 +36,9 @@ export const useAppStore = create<AppStoreType>()(
   
       prompt: "",
       setPrompt: (value) => set({ prompt: value }),
+
+      currentChatEvent: "",
+      setCurrentChatEvent: (value) => set({ currentChatEvent: value }),
     }),
     {
       name: "app-store",

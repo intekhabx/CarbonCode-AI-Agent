@@ -7,9 +7,12 @@ import db from "../../db/db.js";
 import { chatsTable, messagesTable } from "./chat.schema.js";
 import { and, desc, eq, sql } from "drizzle-orm";
 import ApiError from "../../lib/api-error.js";
+import { analyzeUserMemoryWithLLM, createOrUpdateMemoriesInDB, generateVectorEmbeddings, searchUserMemories } from "../../agent/memory/memory.js";
+import inngest from "../../inngest/client.js";
+import { redis, subscriber } from "../../config/redis.js";
 
 
-const findOrCreateNewChat = async ({userId, chatId, title}: {userId: string, chatId: string, title: string}) => {
+export const findOrCreateNewChat = async ({userId, chatId, title}: {userId: string, chatId: string, title: string}) => {
   // step:1 find the existing chat and return it
     const [existingChat] = await db.select().from(chatsTable)
         .where(and(eq(chatsTable.id, chatId), eq(chatsTable.owner, userId)))
@@ -34,6 +37,36 @@ const findOrCreateNewChat = async ({userId, chatId, title}: {userId: string, cha
   return newChat;
 }
 
+export const getUserShortTermChatContext = async (chatId: string) => {
+  // step:1 find previous 20 messages chat history to add in the history context
+  const messagesArray = await db.select().from(messagesTable)
+      .where(eq(messagesTable.chatId, chatId)).limit(20);
+
+  // step:2 if the first msge was of assistant in last 20 then remove 1st one (msge should be start form user)
+  const history = messagesArray.slice(messagesArray[0]?.role === "assistant" ? 1 : 0 , messagesArray.length);
+
+  return history;
+}
+
+export const addUserOrAgentMessageInChat = async ({chatId, content, role}: {chatId: string, content: string, role: "user" | "assistant"}) => {
+  // step:1 create new message (add message in the chat)
+  const [message] = await db.insert(messagesTable).values({
+    content,
+    role,
+    chatId,
+  }).returning();
+
+  if(!message){
+    throw ApiError.internalError("Something went wrong while creating message");
+  }
+
+  return message;
+}
+
+
+
+
+
 
 export const callChatAgent = asyncHandler(
   async (req: AuthRequest, res: Response) => {
@@ -43,39 +76,109 @@ export const callChatAgent = asyncHandler(
 
     // step:2 find the existing chat if exists,  otherwise create new one
     const title = prompt.length > 30 ? prompt.slice(0, 30) : prompt;
-    const chat = await findOrCreateNewChat({userId, chatId, title});
 
-    // step:3 find previous 20 messages chat history to add in the history context
-    const messagesArray = await db.select().from(messagesTable)
-        .where(eq(messagesTable.chatId, chat.id)).limit(20);
+    // step:3 call the inngest function
+    // it call then inngest function doesn't wait for result
+    const {ids} = await inngest.send({
+      name: "call.chat.agent",
+      data: {
+        userId,
+        chatId,
+        title,
+        prompt,
+      }
+    })
+    // console.log(ids); // [ '01M8F59NGZYWCPVYFW0C4EBYW8' ],
+    // id se event ka pta chlta h ki konsa event trigger hua h, aur koi kaam nhi h
 
-    // step:4 if the first msge was of assistant in last 20 then remove 1st one (msge should be start form user)
-    const history = messagesArray.slice(messagesArray[0]?.role === "assistant" ? 1 : 0 , messagesArray.length);
+    // step:4 create a random string and store in the redis for 5 min
+    const streamToken = crypto.randomUUID();
+    await redis.set(`stream-token:${streamToken}`, JSON.stringify({userId, chatId}), "EX", 600); //10min
 
-    // step:5 create new message (add message in the chat)
-    await db.insert(messagesTable).values({
-      content: prompt,
-      role: "user",
-      chatId: chat.id,
-    });
-
-    // ? we should add this in the queue and worker do it
-    // step:6 call the chat agent with userPrompt and chatHistory to get the response 
-    const result = await callChatAgentLLM(prompt, history);
-    if(!result){
-      throw ApiError.badRequest("Agent is getting high traffic");
-    }
-
-    // step:7 insert the agent response in the db for chat history 
-    await db.insert(messagesTable).values({
-      content: result,
-      role: "assistant",
-      chatId: chat.id,
-    });
-
-    ApiResponse.ok(res, "Agent res generated", { result });
+    // step:5 send randomToken  to frontend and frontend gets another call with the random token
+    ApiResponse.accepted(res, "User request has accepeted", { streamToken });
   },
 );
+
+
+
+export const getUserChatEvent = asyncHandler(async (req: AuthRequest, res: Response) => {
+  // step:1 extract the temp streamToken 
+  const streamToken = req.params.streamToken?.toString();
+  if(!streamToken){
+    throw ApiError.badRequest("Missing streamToken");
+  }
+
+  // step:2 extract the data from redis DB using streamToken
+  const rawData = await redis.get(`stream-token:${streamToken}`);
+  if(!rawData){
+    throw ApiError.badRequest("Invalid or expired streamToken");
+  }
+
+  const {chatId, userId} = JSON.parse(rawData);
+
+  if(!chatId || !userId || userId !== req.user?.sub.toString()!){
+    throw ApiError.forbidden("Invalid chatId or Unauthorized userId");
+  }
+
+  // step:3 now the user is right then we establish a SSE connection (setting the SSE header)
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache"); //to stop the cache connection
+  res.setHeader("Connection", "keep-alive"); //browser keep connection alive
+
+  res.flushHeaders(); // to send these header to client immediatley
+
+  const channelName = `chat-agent-event:${chatId}`;
+
+  // step:4 cleanup function to remove listener and unsubscribe channel
+  let cleaned = false;
+  const cleanup = async () => {
+    if(cleaned) return;
+
+    cleaned = true;
+    subscriber.removeListener("message", messageHandler);
+
+    try {
+      await subscriber.unsubscribe(channelName);
+    } 
+    catch(error) {
+      console.error("Redis unsubscribe error:", error);
+    }
+  }
+
+  // step:5 messageHanlder callback function used in the subscriber.subscribe
+  const messageHandler = (channel: string, message: string) => {
+    // check the chaneel is same or not where response is published
+    if(channel !== channelName){
+      throw ApiError.conflict("chatId doesn't match");
+    }
+
+    // extract the data that is comming from publisher channel
+    const {event, done, result} = JSON.parse(message);
+    console.log("Event Response: ",{event, done, result});
+
+    // send the data to client comming from publisher channel
+    res.write(`data: ${JSON.stringify({event, done, result})}\n\n`);
+
+    // if done is true means this was the final response so close the connection
+    if(done){
+      void cleanup();
+      res.end(); //close the connection from server
+    }
+  }
+
+  // step:6 cleanup when client disconnects
+  req.on("close", () => {
+    console.log("Client disconnected, Connection is closed");
+    void cleanup();
+  })
+
+  // First: register message listener
+  subscriber.on("message", messageHandler);
+
+  // Second: subscribe to Redis channel
+  await subscriber.subscribe(channelName);
+})
 
 
 
