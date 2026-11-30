@@ -6,6 +6,7 @@ import { env } from "./config/env.js";
 import authRoute from "./modules/auth/auth.route.js";
 import globalErrorHandler from "./middleware/error-handler.js";
 import chatRoute from "./modules/chat/chat.route.js";
+import serveInngest from "./inngest/index.js";
 
 
 
@@ -25,6 +26,9 @@ export default function createApplication(): Express{
     logger.info(`${new Date().toLocaleTimeString()} - ${req.method} ${req.url}`);
     next();
   })
+
+  // inngest
+  app.use("/api/inngest", serveInngest);
 
 
   // routes

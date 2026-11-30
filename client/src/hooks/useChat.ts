@@ -2,10 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import chatService from "../services/chatService";
 import type {Chat, ChatWithMessages, Message} from "@repo/types/index";
 import {v4 as randomId} from "uuid";
+import getChatAgentStream from "../utils/chat-agent-stream";
+import { useAppStore } from "../store/appStore";
 
 
 export function useChatAgent() {
   const queryClient = useQueryClient();
+
+  const setCurrentChatEvent = useAppStore((state) => state.setCurrentChatEvent);
 
   const mutation = useMutation({
     mutationFn: chatService.callChatAgent,
@@ -13,6 +17,7 @@ export function useChatAgent() {
     // runs when the query is pending
     onMutate: async ({prompt, chatId}) => {
 
+      setCurrentChatEvent("");
       await queryClient.cancelQueries({queryKey: ["chat", chatId]});
 
       const previousChat = queryClient.getQueryData(["chat", chatId]);
@@ -43,22 +48,37 @@ export function useChatAgent() {
     },
 
     // runs when the query is success
-    onSuccess: (result, params) => {
-      console.log(result);
-      const assistantMessage: Message = {id: randomId(), content: result, role: "assistant", timestamp: new Date()};
-
-      queryClient.setQueryData<ChatWithMessages>(["chat", params.chatId], (prev)=> {
-        if(!prev) return;
-
-        return {
-          ...prev,
-          messages: [...prev.messages, assistantMessage]
+    onSuccess: async (streamToken, params) => {
+      // after success call the SSE route to get events and data
+      await getChatAgentStream(streamToken, (data) => {
+        console.log("Event Data: ", data);
+        // update processing event
+        if(data.event !== "completed"){
+          setCurrentChatEvent(data.event);
         }
+
+        // store only final result
+        if(data.event === "completed" && data.done === true){
+          setCurrentChatEvent("");
+
+          const assistantMessage: Message = {id: randomId(), content: data.result , role: "assistant", timestamp: new Date()};
+    
+          queryClient.setQueryData<ChatWithMessages>(["chat", params.chatId], (prev)=> {
+            if(!prev) return;
+    
+            return {
+              ...prev,
+              messages: [...prev.messages, assistantMessage]
+            }
+          })
+        }
+
       })
     },
 
     // always runs either success or fail
     onSettled: (_data, _error) => {
+      setCurrentChatEvent("");
       queryClient.invalidateQueries({queryKey: ["chats"] });
     },
 

@@ -19,6 +19,14 @@ class ApiResponse {
     })
   }
 
+  public static accepted<Tdata>(res: Response, message: string, data: Tdata | null){
+    res.status(202).json({
+      status: 202,
+      message,
+      data
+    })
+  }
+
 }
 
 export default ApiResponse;

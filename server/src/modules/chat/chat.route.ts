@@ -8,6 +8,8 @@ const router: Router = express.Router();
 
 router.post("/chat", isLoggedIn, validateInput(callChatAgentInputSchemaDto), controller.callChatAgent);
 
+router.get("/event/:streamToken", isLoggedIn, controller.getUserChatEvent);
+
 router.get("/chat", isLoggedIn, controller.getAllUserChats);
 
 router.get("/chat/:chatId", isLoggedIn, controller.getUserChatById);

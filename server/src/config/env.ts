@@ -10,6 +10,7 @@ const envSchema = z.object({
   CLIENT_URL: z.string().default("http://localhost:5173"),
 
   DATABASE_URL: z.string(),
+  AIVEN_REDIS_URL: z.string(),
 
   JWT_ACCESS_SECRET: z.string(),
   JWT_ACCESS_EXPIRES_IN: z.string().default("900"), //15m
@@ -21,8 +22,14 @@ const envSchema = z.object({
   CHAT_AGENT_MODEL: z.string().default("gemini-2.5-flash"),
   BUILDER_AGENT_MODEL: z.string().default("gemini-3.5-flash"),
   GEMINI_API_KEY: z.string(),
+
+  MEMORY_AGENT_MODEL: z.string().default("gemini-3.1-flash-lite"),
+  MEMORY_EMBEDDING_MODEL: z.string().default("gemini-embedding-001"),
   
   TAVILY_API_KEY: z.string(),
+
+  INNGEST_EVENT_KEY: z.string(),
+  INNGEST_SIGNING_KEY: z.string(),
 });
 
 
