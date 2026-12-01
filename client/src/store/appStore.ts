@@ -15,8 +15,9 @@ type AppStoreType = {
   prompt: string;
   setPrompt: (value: string) => void;
 
-  currentChatEvent: string;
-  setCurrentChatEvent: (value: string) => void;
+  currentChatEvent: { chatId: string; event: string } | null;
+  setCurrentChatEvent: (chatId: string, event: string) => void;
+  clearCurrentChatEvent: (chatId: string) => void; //we don't just make it null because we want to make sure that the event is cleared only for the current chat and not for any other chat
 }
 
 
@@ -37,8 +38,12 @@ export const useAppStore = create<AppStoreType>()(
       prompt: "",
       setPrompt: (value) => set({ prompt: value }),
 
-      currentChatEvent: "",
-      setCurrentChatEvent: (value) => set({ currentChatEvent: value }),
+      currentChatEvent: null,
+      setCurrentChatEvent: (chatId, event) => set({ currentChatEvent: { chatId, event } }),
+      clearCurrentChatEvent: (chatId) => set((state) =>
+        state.currentChatEvent?.chatId === chatId ? { currentChatEvent: null } : state
+      ),
+
     }),
     {
       name: "app-store",

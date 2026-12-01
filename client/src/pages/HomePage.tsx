@@ -10,7 +10,62 @@ import Navbar from "../components/Navbar";
 import { useChatAgent } from "../hooks/useChat";
 
 
-const quickTags = ["Portfolio Website", "E-commerce Store", "Landing Page", "Blog", "Resume Website"];
+const quickTags = [
+  // App
+  {
+    type: "builder",
+    title: "Portfolio Website",
+    prompt: "Create a professional and responsive portfolio website."
+  },
+  {
+    type: "builder",
+    title: "E-commerce Store",
+    prompt: "Create a modern e-commerce store with product listings, shopping cart, and checkout."
+  },
+  {
+    type: "builder",
+    title: "Landing Page",
+    prompt: "Create a beautiful and modern landing page with an engaging hero section and clear call-to-action."
+  },
+  {
+    type: "builder",
+    title: "Blog",
+    prompt: "Create a modern blog website with categories, articles, and a clean reading experience."
+  },
+  {
+    type: "builder",
+    title: "Resume Website",
+    prompt: "Create a professional resume website showcasing skills, experience, education, and projects."
+  },
+
+  // Chat
+  {
+    type: "chat",
+    title: "Write for Me",
+    prompt: "Help me write something engaging, clear, and well-structured based on my requirements."
+  },
+  {
+    type: "chat",
+    title: "Brainstorm Ideas",
+    prompt: "Help me explore creative ideas, think outside the box, and discover new possibilities."
+  },
+  {
+    type: "chat",
+    title: "Explain Simply",
+    prompt: "Explain a topic in simple language with relatable examples so I can understand it easily."
+  },
+  {
+    type: "chat",
+    title: "Make a Plan",
+    prompt: "Help me create a practical step-by-step plan to achieve my goals."
+  },
+  {
+    type: "chat",
+    title: "Summarize This",
+    prompt: "Help me turn lengthy information into a concise summary with the most important points."
+  },
+];
+
 
 export default function HomePage() {
 
@@ -51,6 +106,8 @@ export default function HomePage() {
     // console.log("Generate app:", prompt);
   };
 
+
+  const filteredQuickTags = quickTags.filter((tag) => tag.type === mode);
 
   return (
     <div>
@@ -107,11 +164,15 @@ export default function HomePage() {
         </div>
 
         <div className="mt-5 flex flex-wrap justify-center gap-2">
-          {quickTags.map((tag) => (
-            <button key={tag} type="button" onClick={() => setPrompt(`Create a ${tag.toLowerCase()}`)} className="cursor-pointer rounded-full border border-line bg-glass px-3 py-1.5 text-cream backdrop-blur-[24px] transition hover:border-peach sm:px-4 sm:py-2">
-              {tag}
-            </button>
-          ))}
+          {filteredQuickTags.map((tag, idx) => {
+            if(tag.type === mode){
+              return (
+                <button key={idx} type="button" onClick={() => setPrompt(tag.prompt)} className="cursor-pointer rounded-full border border-line bg-glass px-3 py-1.5 text-cream backdrop-blur-[24px] transition hover:border-peach sm:px-4 sm:py-2">
+                  {tag.title}
+                </button>
+              )
+            }
+          })}
         </div>
 
 

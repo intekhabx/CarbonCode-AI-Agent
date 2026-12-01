@@ -26,6 +26,12 @@ const chatService = {
     return data.data.chat;
   },
 
+  renameUserChatTitleById: async ({title, chatId}: {title: string, chatId: string}) => {
+    const {data} = await api.patch(`/api/agent/rename/${chatId}`, {title});
+    console.log(data);
+    return data;
+  },
+
   deleteUserChatById: async (chatId: string) => {
     const {data} = await api.delete(`/api/agent/chat/${chatId}`);
     console.log(data);

@@ -10,6 +10,7 @@ export function useChatAgent() {
   const queryClient = useQueryClient();
 
   const setCurrentChatEvent = useAppStore((state) => state.setCurrentChatEvent);
+  const clearCurrentChatEvent = useAppStore((state) => state.clearCurrentChatEvent);
 
   const mutation = useMutation({
     mutationFn: chatService.callChatAgent,
@@ -17,7 +18,7 @@ export function useChatAgent() {
     // runs when the query is pending
     onMutate: async ({prompt, chatId}) => {
 
-      setCurrentChatEvent("");
+      setCurrentChatEvent(chatId, "");
       await queryClient.cancelQueries({queryKey: ["chat", chatId]});
 
       const previousChat = queryClient.getQueryData(["chat", chatId]);
@@ -54,12 +55,12 @@ export function useChatAgent() {
         console.log("Event Data: ", data);
         // update processing event
         if(data.event !== "completed"){
-          setCurrentChatEvent(data.event);
+          setCurrentChatEvent(params.chatId, data.event);
         }
 
         // store only final result
         if(data.event === "completed" && data.done === true){
-          setCurrentChatEvent("");
+          clearCurrentChatEvent(params.chatId);
 
           const assistantMessage: Message = {id: randomId(), content: data.result , role: "assistant", timestamp: new Date()};
     
@@ -77,8 +78,8 @@ export function useChatAgent() {
     },
 
     // always runs either success or fail
-    onSettled: (_data, _error) => {
-      setCurrentChatEvent("");
+    onSettled: (_data, _error, {chatId}) => {
+      clearCurrentChatEvent(chatId);
       queryClient.invalidateQueries({queryKey: ["chats"] });
     },
 

@@ -1,12 +1,13 @@
 import { useParams } from "react-router-dom";
 import toast from "react-hot-toast";
-import { Copy } from "lucide-react";
+import { Copy, RefreshCcw } from "lucide-react";
 import PromptBox from "../components/PromptBox";
 import { useChatAgent, useGetChatById } from "../hooks/useChat";
 import { useUserProfile } from "../hooks/useAuth";
 import { useAppStore } from "../store/appStore";
 import ChatAndBuilderHeader from "../components/ChatAndBuilderHeader";
 import AIMessageFormat from "../components/AIMessageFormat";
+import MiniLoader from "../components/MiniLoader";
 
 
 
@@ -29,7 +30,7 @@ export default function ChatPage() {
   // The last thing the user asked, sent along when they open the builder
   // const lastPrompt = [...messages].reverse().find((message) => message.role === "user")?.content;
 
-  const handleGenerate = () => {
+  const handleGenerate = (prompt: string) => {
     const userPrompt = prompt.trim();
     if (!userPrompt) return;
 
@@ -44,13 +45,21 @@ export default function ChatPage() {
     toast.success("Copied");
   };
 
+  const handleRefresh = (text: string) => {
+    handleGenerate(text);
+  };
+
+
+  if(!messages || !chat) {
+    return <MiniLoader text="Loading..." />
+  }
 
   return (
     <>
       <ChatAndBuilderHeader title={chat?.title} />
       <div className="mx-auto flex min-h-screen w-full max-w-3xl flex-col px-4">
         <div className="flex flex-1 flex-col gap-5 py-6">
-          {messages?.map((message) =>
+          {messages?.map((message, idx) =>
             message.role === "user" ? (
               <div key={message.id} className="max-w-[85%] self-end">
                 <div className={`rounded-[20px_20px_4px_20px] border border-coral/30 bg-crimson/25 px-4 py-3 text-white`}>
@@ -66,16 +75,24 @@ export default function ChatPage() {
                   {/* <p>{message.content}</p> */}
                   <AIMessageFormat content={message.content} />
                 </div>
-                <button type="button" onClick={() => handleCopy(message.content)} className="mt-2 flex cursor-pointer items-center gap-2 rounded-xl hover:bg-muted/10 px-2 py-1.5 text-xs text-muted hover:text-white">
-                  <Copy size={16} />
-                </button>
+                <div className="flex justify-start items-center mt-2 text-xs text-muted">
+                  <button type="button" onClick={() => handleCopy(message.content)} className="cursor-pointer rounded-xl hover:bg-muted/10 px-2 py-1.5 hover:text-white">
+                    <Copy size={16} />
+                  </button>
+                  <button type="button" onClick={() => handleRefresh(messages[idx - 1].content)} className="cursor-pointer rounded-full hover:bg-muted/10 p-1.5 hover:text-white">
+                    <RefreshCcw size={16} />
+                  </button>
+                  <span className="ml-2">
+                    { new Date(message.timestamp).toLocaleString(`en-GB`, { day: 'numeric', month: "short", hour: '2-digit', minute: '2-digit' }) }
+                  </span>
+                </div>
               </div>
             )
           )}
 
-          {mutation.isPending && currentChatEvent && (
+          {mutation.isPending && currentChatEvent?.chatId === chatId && currentChatEvent.event && (
             <div className="text-gray-400">
-              {currentChatEvent}
+              {currentChatEvent.event}
             </div>
           )}
 
@@ -91,8 +108,10 @@ export default function ChatPage() {
           </div> */}
         </div>
 
+        {/* <MiniLoader /> */}
+
         <div className="sticky bottom-0 bg-gradient-to-t from-background via-background to-transparent py-4">
-          <PromptBox onChange={setPrompt} value={prompt} onSubmit={handleGenerate} height={2} />
+          <PromptBox onChange={setPrompt} value={prompt} onSubmit={() => handleGenerate(prompt)} height={2} />
         </div>
 
       </div>
