@@ -8,10 +8,9 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import ApiError from "../../lib/api-error.js";
 import inngest from "../../inngest/client.js";
 import { redis, subscriber } from "../../config/redis.js";
-import { usersTable } from "../auth/auth.schema.js";
 
 
-export const findOrCreateNewChat = async ({userId, chatId, title}: {userId: string, chatId: string, title: string}) => {
+export const findOrCreateNewChat = async ({userId, chatId, title, mode}: {userId: string, chatId: string, title: string, mode: "chat" | "builder"}) => {
   // step:1 find the existing chat and return it
     const [existingChat] = await db.select().from(chatsTable)
         .where(and(eq(chatsTable.id, chatId), eq(chatsTable.owner, userId)))
@@ -26,7 +25,7 @@ export const findOrCreateNewChat = async ({userId, chatId, title}: {userId: stri
     id: chatId,
     owner: userId,
     title,
-    type: "chat",
+    type: mode === "builder" ? "app" : "chat",
   }).returning();
 
   if(!newChat){
@@ -70,7 +69,7 @@ export const addUserOrAgentMessageInChat = async ({chatId, content, role}: {chat
 export const callChatAgent = asyncHandler(
   async (req: AuthRequest, res: Response) => {
     // step:1 extract the prompt and chatId from body
-    const { prompt, chatId } = req.body as {prompt: string, chatId: string};
+    const { prompt, chatId, mode } = req.body as {prompt: string, chatId: string, mode: "chat" | "builder"};
     const userId = req.user?.sub.toString()!;
 
     // step:2 find the existing chat if exists,  otherwise create new one
@@ -85,6 +84,7 @@ export const callChatAgent = asyncHandler(
         chatId,
         title,
         prompt,
+        mode,
       }
     })
     // console.log(ids); // [ '01M8F59NGZYWCPVYFW0C4EBYW8' ],
@@ -277,7 +277,7 @@ export const renameUserChatTitleById = asyncHandler( async (req: AuthRequest, re
 
   // step:3 find the chat and update its title
   const [chat] = await db.update(chatsTable).set({ title })
-    .where(and(eq(chatsTable.id, chatId), eq(usersTable.id, userId)))
+    .where(and(eq(chatsTable.id, chatId), eq(chatsTable.owner, userId)))
     .returning();
 
   if(!chat){

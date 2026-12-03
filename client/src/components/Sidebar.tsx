@@ -5,10 +5,12 @@ import { Blocks, ChevronDown, ChevronRight, Code2Icon, LogOut, MessagesCircle, M
 import { VscPinned, VscUnpin } from "react-icons/vsc";
 import { useUserProfile, useSignout } from "../hooks/useAuth";
 import type { IconType } from "react-icons/lib";
-import { useDeleteChat, useGetAllChats, useTogglePinnedChat } from "../hooks/useChat";
+import { useDeleteChat, useGetAllChats, useRenameChatTitle, useTogglePinnedChat } from "../hooks/useChat";
 import type { Chat } from "../../../types/chat-types";
 import Popup from "./Popup";
 import { useAppStore } from "../store/appStore";
+import RenamePopup from "./RenamePopup";
+import toast from "react-hot-toast";
 
 
 type SidebarProps = {
@@ -45,6 +47,8 @@ export default function Sidebar({ isSidebarOpen, toggleSidebar }: SidebarProps) 
 
   const isPopupOpen = useAppStore((state) => state.isPopupOpen);
   const setIsPopupOpen = useAppStore((state) => state.setIsPopupOpen);
+  const renamePopupBox = useAppStore((state) => state.renamePopupBox);
+  const setRenamePopupBox = useAppStore((state) => state.setRenamePopupBox);
 
   const navigate = useNavigate();
 
@@ -53,6 +57,7 @@ export default function Sidebar({ isSidebarOpen, toggleSidebar }: SidebarProps) 
 
   const {data: allChatsData} = useGetAllChats(Boolean(user));
   const togglePinnedChatMutation = useTogglePinnedChat();
+  const renameChatMutation = useRenameChatTitle(); 
   const deleteChatMutation = useDeleteChat();
 
   const chats = allChatsData?.filter((data) => data.type === "chat" && !data.pinned);
@@ -109,12 +114,6 @@ export default function Sidebar({ isSidebarOpen, toggleSidebar }: SidebarProps) 
     setChatMenuCard(null);
     togglePinnedChatMutation.mutate(chatId);
   }
-  // const deleteItem = (id: string) => setItems(items.filter((item) => item.id !== id));
-
-  // const renameItem = (id: string, title: string) => {
-  //   if (title.trim()) setItems(items.map((item) => (item.id === id ? { ...item, title: title.trim() } : item)));
-  //   setRenamingId(null);
-  // }
 
 
   useEffect(()=> {
@@ -281,7 +280,7 @@ export default function Sidebar({ isSidebarOpen, toggleSidebar }: SidebarProps) 
                   }
                 </button>
 
-                <button type="button" className={menuButtonClass}>
+                <button type="button" onClick={()=> setRenamePopupBox({isOpen: true, chatId: chatMenuCard.id, title: allChatsData?.find((chat) => chat.id === chatMenuCard.id)?.title!})} className={menuButtonClass}>
                   <Pencil size={16} />
                   Rename
                 </button>
@@ -306,6 +305,25 @@ export default function Sidebar({ isSidebarOpen, toggleSidebar }: SidebarProps) 
             </button>
           )}
 
+
+          {/* Rename Popup */}
+          {
+            renamePopupBox.isOpen &&
+            <RenamePopup
+              isOpen={renamePopupBox.isOpen}
+              initialValue={renamePopupBox.title}
+              title="Edit Chat Name"
+              onCancel={()=> setRenamePopupBox({isOpen: false, chatId: "", title: ""})}
+              onRename={(value) => {
+                renameChatMutation.mutate({ title: value, chatId: renamePopupBox.chatId }, {
+                  onSuccess: ()=> toast.success("Chat renamed successfully"),
+                  onError: (err)=> toast.error(err.message || "Chat renamed failed"),
+                  onSettled: ()=> setRenamePopupBox({isOpen: false, chatId: "", title: ""}),
+                });
+              }}
+              isLoading={renameChatMutation.isPending}
+            />
+          }
 
           {/* Popup button  */}
           {

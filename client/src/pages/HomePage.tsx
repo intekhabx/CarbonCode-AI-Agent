@@ -96,7 +96,7 @@ export default function HomePage() {
     // step:2 check the user mode, and based on that, call agent
     if(mode === "chat"){
       const chatId = uuidv4();
-      callChatAgentMutation.mutate({prompt, chatId});
+      callChatAgentMutation.mutate({prompt, chatId, mode});
       setPrompt("");
       return navigate(`/chat/${chatId}`);
     }

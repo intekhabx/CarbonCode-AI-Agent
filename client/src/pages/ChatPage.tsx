@@ -1,4 +1,4 @@
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { Copy, RefreshCcw } from "lucide-react";
 import PromptBox from "../components/PromptBox";
@@ -19,7 +19,12 @@ export default function ChatPage() {
   }
 
   const {user} = useUserProfile();
-  const {messages, chat} = useGetChatById(chatId, Boolean(user));
+  const {messages, chat, isError} = useGetChatById(chatId, Boolean(user));
+
+  const navigate = useNavigate();
+  if(isError){
+    navigate("/");
+  }
 
   const prompt = useAppStore((state) => state.prompt);
   const setPrompt = useAppStore((state) => state.setPrompt);
@@ -36,7 +41,7 @@ export default function ChatPage() {
 
     setPrompt("");
 
-    mutation.mutate({prompt: userPrompt, chatId})
+    mutation.mutate({prompt: userPrompt, chatId, mode: "chat"})
   };
 
 
@@ -90,7 +95,7 @@ export default function ChatPage() {
             )
           )}
 
-          {mutation.isPending && currentChatEvent?.chatId === chatId && currentChatEvent.event && (
+          {currentChatEvent?.chatId === chatId && currentChatEvent.event && (
             <div className="text-gray-400">
               {currentChatEvent.event}
             </div>

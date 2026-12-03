@@ -9,6 +9,9 @@ type AppStoreType = {
   isPopupOpen: boolean;
   setIsPopupOpen: (value: boolean) => void;
 
+  renamePopupBox: {isOpen: boolean, chatId: string, title: string};
+  setRenamePopupBox: ({isOpen, chatId, title}: {isOpen: boolean, chatId: string, title: string}) => void;
+
   mode: "builder" | "chat";
   setMode: (mode: "builder" | "chat") => void;
 
@@ -31,6 +34,9 @@ export const useAppStore = create<AppStoreType>()(
 
       isPopupOpen: false,
       setIsPopupOpen: (value)=> set(() => ({isPopupOpen: value})),
+
+      renamePopupBox: {isOpen: false, chatId: "", title: ""},
+      setRenamePopupBox: ({isOpen, chatId, title})=> set(() => ({renamePopupBox: {isOpen, chatId, title}})),
   
       mode: "chat",
       setMode: (mode) => set({ mode }),
