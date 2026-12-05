@@ -25,6 +25,8 @@ const envSchema = z.object({
 
   MEMORY_AGENT_MODEL: z.string().default("gemini-3.1-flash-lite"),
   MEMORY_EMBEDDING_MODEL: z.string().default("gemini-embedding-001"),
+
+  INPUT_GUARDRAIL_MODEL: z.string().default("gemini-3-flash"),
   
   TAVILY_API_KEY: z.string(),
 

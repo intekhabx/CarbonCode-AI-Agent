@@ -2,17 +2,15 @@ import ApiResponse from "../../lib/api-response.js";
 import type { Request, Response } from "express";
 import asyncHandler from "../../middleware/async-handler.js";
 import type { AuthRequest } from "../../types/auth.type.js";
-import { callChatAgentLLM } from "../../agent/chat-agent/agent.js";
 import db from "../../db/db.js";
 import { chatsTable, messagesTable } from "./chat.schema.js";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import ApiError from "../../lib/api-error.js";
-import { analyzeUserMemoryWithLLM, createOrUpdateMemoriesInDB, generateVectorEmbeddings, searchUserMemories } from "../../agent/memory/memory.js";
 import inngest from "../../inngest/client.js";
 import { redis, subscriber } from "../../config/redis.js";
 
 
-export const findOrCreateNewChat = async ({userId, chatId, title}: {userId: string, chatId: string, title: string}) => {
+export const findOrCreateNewChat = async ({userId, chatId, title, mode}: {userId: string, chatId: string, title: string, mode: "chat" | "builder"}) => {
   // step:1 find the existing chat and return it
     const [existingChat] = await db.select().from(chatsTable)
         .where(and(eq(chatsTable.id, chatId), eq(chatsTable.owner, userId)))
@@ -27,7 +25,7 @@ export const findOrCreateNewChat = async ({userId, chatId, title}: {userId: stri
     id: chatId,
     owner: userId,
     title,
-    type: "chat",
+    type: mode === "builder" ? "app" : "chat",
   }).returning();
 
   if(!newChat){
@@ -71,7 +69,7 @@ export const addUserOrAgentMessageInChat = async ({chatId, content, role}: {chat
 export const callChatAgent = asyncHandler(
   async (req: AuthRequest, res: Response) => {
     // step:1 extract the prompt and chatId from body
-    const { prompt, chatId } = req.body as {prompt: string, chatId: string};
+    const { prompt, chatId, mode } = req.body as {prompt: string, chatId: string, mode: "chat" | "builder"};
     const userId = req.user?.sub.toString()!;
 
     // step:2 find the existing chat if exists,  otherwise create new one
@@ -86,6 +84,7 @@ export const callChatAgent = asyncHandler(
         chatId,
         title,
         prompt,
+        mode,
       }
     })
     // console.log(ids); // [ '01M8F59NGZYWCPVYFW0C4EBYW8' ],
@@ -210,6 +209,7 @@ export const getUserChatById = asyncHandler(async (req: AuthRequest, res: Respon
   // step:2 find the chat and messages of it in the db
   const chatAndMsgObjArray = await db.select().from(chatsTable)
     .leftJoin(messagesTable, eq(chatsTable.id, messagesTable.chatId))
+    .orderBy(asc(messagesTable.timestamp))
     .where(and(eq(chatsTable.owner, userId), eq(chatsTable.id, chatId)));
 
   if(chatAndMsgObjArray.length < 1){
@@ -259,6 +259,32 @@ export const togglePinnedUserChat = asyncHandler( async (req: AuthRequest, res: 
   const message = chat.pinned ? "Chat Pinned Successfully" : "Chat UnPinned Successfully";
 
   ApiResponse.ok(res, message, {chat});
+})
+
+
+
+
+export const renameUserChatTitleById = asyncHandler( async (req: AuthRequest, res: Response) => {
+  // step:1 extract chatId from params and userId
+  const userId = req.user?.sub.toString()!;
+  const chatId = req.params.chatId?.toString();
+  if(!chatId || chatId.length !== 36){
+    throw ApiError.badRequest("missing or invalid chatId params");
+  }
+
+  // step:2 extract the title user want to update
+  const { title } = req.body;
+
+  // step:3 find the chat and update its title
+  const [chat] = await db.update(chatsTable).set({ title })
+    .where(and(eq(chatsTable.id, chatId), eq(chatsTable.owner, userId)))
+    .returning();
+
+  if(!chat){
+    throw ApiError.notFound("Chat doestn't exists");
+  }
+
+  ApiResponse.ok(res, "Chat title has updated", { chat });
 })
 
 
