@@ -10,14 +10,15 @@ export function useChatAgent() {
   const queryClient = useQueryClient();
 
   const setCurrentChatEvent = useAppStore((state) => state.setCurrentChatEvent);
+  const clearCurrentChatEvent = useAppStore((state) => state.clearCurrentChatEvent);
 
   const mutation = useMutation({
     mutationFn: chatService.callChatAgent,
 
     // runs when the query is pending
-    onMutate: async ({prompt, chatId}) => {
+    onMutate: async ({prompt, chatId, mode}) => {
 
-      setCurrentChatEvent("");
+      setCurrentChatEvent(chatId, "");
       await queryClient.cancelQueries({queryKey: ["chat", chatId]});
 
       const previousChat = queryClient.getQueryData(["chat", chatId]);
@@ -30,7 +31,7 @@ export function useChatAgent() {
             id: randomId(),
             title: prompt.slice(0, 30),
             pinned: false,
-            type: "chat",
+            type: mode === "builder" ? "app" : "chat",
             createdAt: new Date(),
             updatedAt: new Date(),
             owner: "",
@@ -54,12 +55,12 @@ export function useChatAgent() {
         console.log("Event Data: ", data);
         // update processing event
         if(data.event !== "completed"){
-          setCurrentChatEvent(data.event);
+          setCurrentChatEvent(params.chatId, data.event);
         }
 
         // store only final result
         if(data.event === "completed" && data.done === true){
-          setCurrentChatEvent("");
+          clearCurrentChatEvent(params.chatId);
 
           const assistantMessage: Message = {id: randomId(), content: data.result , role: "assistant", timestamp: new Date()};
     
@@ -77,8 +78,8 @@ export function useChatAgent() {
     },
 
     // always runs either success or fail
-    onSettled: (_data, _error) => {
-      setCurrentChatEvent("");
+    onSettled: (_data, _error, {chatId}) => {
+      clearCurrentChatEvent(chatId);
       queryClient.invalidateQueries({queryKey: ["chats"] });
     },
 
@@ -128,6 +129,7 @@ export function useGetChatById(chatId: string, enabled: boolean = true) {
     isPending: query.isPending,
     chat: query.data,
     messages: query.data?.messages,
+    isError: query.isError,
   };
 }
 
@@ -193,6 +195,70 @@ export function useTogglePinnedChat() {
   });
 
   return mutation;
+}
+
+
+
+export function useRenameChatTitle() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({title, chatId}: {title: string, chatId: string}) => chatService.renameUserChatTitleById({title, chatId}),
+
+    onMutate: async (args) => {
+      // if any of the related queries are pending, cancel them 
+      await Promise.all([
+        queryClient.cancelQueries({queryKey: ["chats"]}),
+        queryClient.cancelQueries({queryKey: ["chat", args.chatId]}),
+      ]);
+
+      // and get the previous data from the cache
+      const previousChats = queryClient.getQueryData<Chat[]>(["chats"]);
+      const previousChat = queryClient.getQueryData<ChatWithMessages>(["chat", args.chatId]);
+
+      // optimistically update the cache data to reflect the new pinned state
+      queryClient.setQueryData<Chat[]>(["chats"], (chats) =>
+        chats?.map((chat) =>
+          chat.id === args.chatId ? {...chat, title: args.title} : chat
+        )
+      );
+
+      queryClient.setQueryData<ChatWithMessages>(["chat", args.chatId], (chat) => 
+        chat ? {...chat, title: args.title} : chat
+      )
+
+      return { previousChat, previousChats }
+    },
+
+    onSuccess: (serverChatData, args) => {
+      // after success sync updated data with backend
+      queryClient.setQueryData<Chat[]>(["chats"], (optimisticUpdatedChatsData) => {
+        return optimisticUpdatedChatsData?.map((chat) => chat.id === serverChatData.id ? serverChatData : chat)
+      })
+
+      queryClient.setQueryData<ChatWithMessages>(["chat", args.chatId], (optimisticUpdatedChatData) => {
+        if(!optimisticUpdatedChatData){
+          return;
+        }
+        return {...optimisticUpdatedChatData, title: serverChatData.title }
+      })
+    },
+
+    onError: (_error, args, context) => {
+      // if server throw any error then this block run and we change the optimistc updated data into original data
+      if(context?.previousChats){
+        queryClient.setQueryData(["chats"], ()=> context.previousChats);
+      }
+
+      if(context?.previousChat){
+        queryClient.setQueryData(["chat", args.chatId], ()=> context.previousChat);
+      }
+    },
+
+    onSettled: () => {
+      queryClient.invalidateQueries({queryKey: ["chats"]})
+    },
+  })
 }
 
 

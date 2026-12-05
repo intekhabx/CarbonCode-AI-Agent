@@ -2,7 +2,7 @@ import OpenAI from "openai";
 import { env } from "../../config/env.js";
 import type { Message } from "@repo/types/chat-types.js";
 import db from "../../db/db.js";
-import { inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { MemoryAnalysisResult, MemorySearchResult } from "../../types/memory.type.js";
 import { memoriesTable } from "./schema.js";
 import { MEMEORY_ANALYZER_SYSTEM_PROMPT } from "./prompt.js";
@@ -27,7 +27,11 @@ export async function generateVectorEmbeddings(text: string) {
     dimensions: 1536,
   });
 
-  return response.data[0]?.embedding;
+  if(!response.data[0]){
+    throw new Error("Something went wrong while generating embeddings");
+  }
+
+  return response.data[0].embedding;
 }
 
 
@@ -82,7 +86,7 @@ export async function createOrUpdateMemoriesInDB(data: MemoryAnalysisResult, use
   const logs: {operation: "create" | "update", memory: any}[] = []; //we are collecting the logs of the operations performed on the memories
 
   // step:1 shouldStore is false or memories array has no element then just return
-  if(!data.shouldStore || data.memories.length < 0){
+  if(!data.shouldStore || data.memories.length === 0){
     console.log("No changes in the longterm memory data, so no need to store or update in DB");
     return;
   }
@@ -120,6 +124,10 @@ export async function createOrUpdateMemoriesInDB(data: MemoryAnalysisResult, use
 
     // step:6 if userPrompt has longterm data (like name, age etc) and data shouldn't be duplicated so we have to update
     if(memory.operation === "update"){
+      if (!memory.existingMemoryId) {
+        throw new Error("Cannot update a memory without an existing memory ID");
+      }
+
       const [updated] = await db.update(memoriesTable).set({
         content: memory.content,
         vector: embedding,
@@ -128,7 +136,15 @@ export async function createOrUpdateMemoriesInDB(data: MemoryAnalysisResult, use
         sourceMessageId: messageId ?? null,
         status: memory.status,
         type: memory.type,
-      }).returning();
+      })
+      .where(and(
+        eq(memoriesTable.id, memory.existingMemoryId),
+        eq(memoriesTable.userId, userId),
+      )).returning();
+
+      if (!updated) {
+        throw new Error(`Memory ${memory.existingMemoryId} was not found for the current user`);
+      }
 
       logs.push({
         operation: "update",
